@@ -33,6 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  GH_REPO: ${{ github.repository }}   # gh would otherwise pick the remote named "upstream"
   UPSTREAM_URL: https://github.com/MiSTer-devel/C64_MiSTer.git
   UPSTREAM_BRANCH: master
   FEATURE_URL: https://github.com/tonypeters/C64_MiSTer.git
@@ -157,8 +158,34 @@ jobs:
           - upstream MiSTer-devel/C64_MiSTer @ ${{ steps.sync.outputs.upstream }}
           - tonypeters/drive-sounds @ ${{ steps.sync.outputs.feature }}
 
-          Install: RBF to /media/fat/_Computer/, drive_sounds.snd to /media/fat/games/C64/.
+          Install via update_all (see db branch) or manually: RBF to /media/fat/_Computer/,
+          drive_sounds.snd to /media/fat/games/C64/.
           In the OSD: Audio & Video → Drive Sound Samples (load once), then set Drive Sounds."
+
+      # Custom database for MiSTer Downloader / update_all, published on the `db` branch:
+      #   https://raw.githubusercontent.com/<owner>/<repo>/db/db.json.zip
+      # Only the newest build is listed, so Downloader replaces the previous RBF.
+      - name: Publish Downloader database
+        if: steps.sync.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sync.outputs.tag }}
+          RBF: ${{ steps.rbf.outputs.file }}
+        run: |
+          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          python3 .github/scripts/make_db.py --db-id "$GITHUB_REPOSITORY" --out /tmp/db.json.zip \
+            --file "_Computer/$RBF"          "$RBF"             "$base/$RBF" \
+            --file "games/C64/drive_sounds.snd" drive_sounds.snd "$base/drive_sounds.snd"
+
+          mkdir /tmp/dbrepo && cd /tmp/dbrepo
+          git init -q -b db
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp /tmp/db.json.zip .
+          printf '[%s]\ndb_url = https://raw.githubusercontent.com/%s/db/db.json.zip\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" > downloader.ini
+          git add . && git commit -qm "db: $RBF ($TAG)"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" db
 
       # Optional: push notification via ntfy. Add repo secret NTFY_URL
       # (e.g. https://ntfy.example.com/mister-builds) and NTFY_TOKEN if needed.
