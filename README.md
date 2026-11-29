@@ -2,6 +2,74 @@
 
 Based on FPGA64 by Peter Wendrich with heavy later modifications by different people.
 
+> **About this fork:** this is a personal build of the C64 core **with 1541 drive sounds**, based on
+> the `drive-sounds` work by [tonypeters](https://github.com/tonypeters/C64_MiSTer/tree/drive-sounds).
+> An automated build tries to keep it in sync with the official
+> [MiSTer-devel/C64_MiSTer](https://github.com/MiSTer-devel/C64_MiSTer) core, so the drive sounds
+> core gets upstream fixes and features without waiting for anyone to rebase by hand.
+> See [Drive sounds build](#drive-sounds-build) below.
+
+## Drive sounds build
+
+This fork's default branch is `drive-sounds`. A GitHub Actions workflow
+(`.github/workflows/build-rbf.yml`) tries to keep it up to date with the official core and with
+tonypeters' drive sounds branch, and builds a ready-to-use RBF.
+
+### What the workflow does
+
+It runs every night (02:23 UTC), on every push to `drive-sounds` and on demand
+(Actions → *Sync upstream & build RBF* → *Run workflow*):
+
+1. **Sync** – merges `MiSTer-devel/C64_MiSTer` `master` and `tonypeters/C64_MiSTer` `drive-sounds`
+   into this branch and pushes the merge. If a merge conflicts, the run stops and has to be resolved
+   by hand (merge locally, push).
+2. **OSD check** – `.github/scripts/check_osd_bits.py` fails the build if two OSD options use the same
+   `status[]` bits. Git can't detect this: upstream once added *Parallel Cable* on `status[98:97]`,
+   the same bits *Drive Sounds* used, so Drive Sounds was moved to `status[100:99]`.
+3. **Build** – if no release exists for the resulting commit yet, compiles the core with Quartus 17.0
+   (`raetro/quartus:17.0` Docker image, `DRIVE_SOUNDS=1` is set in `C64.qsf`) and generates
+   `drive_sounds.snd` from VICE's drive samples with `tools/build_drive_sounds.py`.
+4. **Release** – publishes `C64_drivesounds_YYYYMMDD.rbf` and `drive_sounds.snd` as a GitHub release.
+5. **Downloader database** – writes a MiSTer Downloader custom database listing the newest build to
+   the `db` branch (`.github/scripts/make_db.py`).
+6. **Notification** (optional) – posts the result to ntfy if the repository secrets `NTFY_URL`
+   (and `NTFY_TOKEN`) are set.
+
+"Tries" is meant literally: merges are automatic, but upstream changes to the same lines as the drive
+sounds code, or new OSD bit collisions, need a manual fix. A failed run means the latest release is
+still the last good build.
+
+### Install with update_all
+
+Add this to the end of `/media/fat/downloader.ini` on the MiSTer and run `update_all` (or `downloader`)
+as usual:
+
+```ini
+[sascha-schieferdecker/C64_MiSTer]
+db_url = https://raw.githubusercontent.com/sascha-schieferdecker/C64_MiSTer/db/db.json.zip
+```
+
+This installs `_Computer/C64_drivesounds_YYYYMMDD.rbf` next to the official C64 core and
+`games/C64/drive_sounds.snd`. Older drive sounds builds are replaced on the next update.
+Update All rewrites `downloader.ini` when its settings change, so check the section is still there
+after changing settings.
+
+### Manual install
+
+Download the files from the latest release: the `.rbf` goes to `/media/fat/_Computer/`,
+`drive_sounds.snd` to `/media/fat/games/C64/`.
+
+### Usage
+
+In the OSD under *Audio & Video*: load *Drive Sound Samples* (`drive_sounds.snd`) once, then choose
+the *Drive Sounds* volume (Off, Quiet, Normal, Loud).
+
+### Repository setup (for reference)
+
+- Default branch: `drive-sounds` (scheduled workflows only run on the default branch)
+- Settings → Actions → General: Actions enabled, workflow permissions *Read and write*
+- Optional repository secrets: `NTFY_URL`, `NTFY_TOKEN`
+
 ## Features
 - C64 and C64GS modes
 - C1541 read/write/format support in raw GCR mode (*.D64, *.G64)
